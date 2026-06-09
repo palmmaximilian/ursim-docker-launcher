@@ -3,3 +3,6 @@ docs/superpowers/
 .DS_Store
 **/.DS_Store
 ursim_support_programs/
+
+# auto-created bind-mount dir
+programs/

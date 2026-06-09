@@ -32,8 +32,9 @@ programs, URCaps, or RTDE / dashboard integrations and you're tired of typing lo
 - **Auto-starts Docker** — if the Docker daemon is down, it launches Docker Desktop
   (macOS / Windows / WSL) or the engine via `systemctl` (Linux) and waits.
 - **Cross-platform** — macOS, Linux, WSL, and Windows (Git Bash).
-- **Persistent programs & settings** — bind-mounts your `.urp` programs and keeps
-  PolyScope GUI settings and URCaps in named volumes per version.
+- **Persistent programs & settings** — bind-mounts a `programs/` folder next to the
+  script (created automatically) for your `.urp` programs, and keeps PolyScope GUI
+  settings and URCaps in named volumes per version.
 
 ## Requirements
 
@@ -70,7 +71,7 @@ The launcher opens this for you automatically.
 
 | Environment variable | Default | Description |
 |--|--|--|
-| `URSIM_PROGRAMS` | `$HOME/dev/ursim_support_programs` | host directory bind-mounted to `/ursim/programs` |
+| `URSIM_PROGRAMS` | `programs/` next to `ursim.sh` (auto-created) | host directory bind-mounted to `/ursim/programs` |
 | `OPEN_BROWSER` | `1` | set to `0` to disable auto-opening noVNC (same as `--no-browser`) |
 
 ```bash

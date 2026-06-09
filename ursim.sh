@@ -157,8 +157,11 @@ pick_model() {
 
 OPEN_BROWSER="${OPEN_BROWSER:-1}"
 VNC_URL="http://localhost:6080/vnc.html?host=localhost&port=6080"
-# Host dir bind-mounted to /ursim/programs. Override with: URSIM_PROGRAMS=/path ursim.sh
-PROGRAMS_DIR="${URSIM_PROGRAMS:-$HOME/dev/ursim_support_programs}"
+# Directory holding this script (resolved so the default works from any cwd).
+SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+# Host dir bind-mounted to /ursim/programs. Defaults to a "programs" folder next
+# to this script (created on first run). Override with: URSIM_PROGRAMS=/path ursim.sh
+PROGRAMS_DIR="${URSIM_PROGRAMS:-$SCRIPT_DIR/programs}"
 
 # browser_opener: echo the platform's URL-open command, or empty if none found
 browser_opener() {
@@ -264,6 +267,7 @@ run_container() {
   fi
 
   echo "Creating $name ($image:$version, model $model) ..."
+  mkdir -p "$PROGRAMS_DIR"   # ensure the bind-mount source exists (consistent across OS)
   open_vnc
   exec docker run -it \
     $port_args \
@@ -288,7 +292,7 @@ main() {
         echo "  --e / --cb3    skip the generation menu"
         echo "  --no-browser   don't auto-open noVNC (link still printed)"
         echo "Starts Docker automatically if the daemon is down (macOS / Linux / WSL / Windows)."
-        echo "Env: URSIM_PROGRAMS=<dir>  host programs dir (default \$HOME/dev/ursim_support_programs)"
+        echo "Env: URSIM_PROGRAMS=<dir>  host programs dir (default: programs/ next to this script)"
         echo "     OPEN_BROWSER=0        same as --no-browser"
         return 0 ;;
       *) echo "Unknown flag: $1" >&2; return 1 ;;
