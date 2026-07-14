@@ -53,8 +53,6 @@ IN=$'latest\n5.25\n5.24'
 OUT=$'latest [local]\n5.25 [local]\n5.24'
 assert_eq "annotate_local marks pulled tags" "$OUT" "$(printf '%s\n' "$IN" | annotate_local "$LOCALS")"
 
-assert_eq "build_port_args" "-p 6080:6080 -p 5900:5900 -p 29999:29999" "$(build_port_args 6080 5900 29999)"
-
 # sort_tags edge cases (regression: must not abort under set -e)
 assert_eq "sort_tags: only latest"     "latest"  "$(printf 'latest\n'      | sort_tags)"
 assert_eq "sort_tags: empty input"     ""        "$(printf ''              | sort_tags)"
@@ -95,5 +93,31 @@ time.sleep(30)' "$PORTFILE" &
 else
   printf 'skip - find_free_port tests (no python3)\n'
 fi
+
+# --- container_name: generation in the name (every repo publishes `latest`) ---
+assert_eq "container_name e-series"   "ursim-support-e-series-5.25"    "$(container_name e-series 5.25)"
+assert_eq "container_name polyscopex" "ursim-support-polyscopex-10.13.0" "$(container_name polyscopex 10.13.0)"
+assert_eq "container_name latest does not collide across gens" "no-collision" \
+  "$([ "$(container_name e-series latest)" != "$(container_name cb3 latest)" ] && echo no-collision || echo COLLIDES)"
+
+# --- programs_host_dir ---
+PROGRAMS_DIR="/hostpath/programs"
+PROGRAMS_PX_DIR="/hostpath/programs-px"
+assert_eq "programs_host_dir e-series"   "/hostpath/programs"    "$(programs_host_dir e-series)"
+assert_eq "programs_host_dir cb3"        "/hostpath/programs"    "$(programs_host_dir cb3)"
+assert_eq "programs_host_dir polyscopex" "/hostpath/programs-px" "$(programs_host_dir polyscopex)"
+
+# --- build_run_args: one argument per line ---
+PX_EXPECTED=$'-p\n8000:80\n--add-host\nhost.docker.internal:host-gateway\n--network\nbridge\n--privileged\n-e\nHOST_ARCH='"$(host_arch)"$'\n-e\nROBOT_TYPE=UR20\n-v\n/hostpath/programs-px:/ur/bin/backend/applications\n--name\nursim-support-polyscopex-10.13.0\nuniversalrobots/ursim_polyscopex:10.13.0'
+assert_eq "build_run_args polyscopex" "$PX_EXPECTED" "$(build_run_args polyscopex 10.13.0 UR20 8000)"
+
+E_EXPECTED=$'-p\n6080:6080\n-p\n5900:5900\n-p\n29999:29999\n-p\n30001:30001\n-p\n30002:30002\n-p\n30003:30003\n-p\n30004:30004\n-p\n30020:30020\n-p\n22:22\n-e\nROBOT_MODEL=UR5\n-v\n/hostpath/programs:/ursim/programs\n--mount\nsource=ursim-support-gui-e-series-5.25,target=/ursim/GUI\n--mount\nsource=ursim-support-urcaps-e-series-5.25,target=/ursim/.urcaps\n--name\nursim-support-e-series-5.25\nuniversalrobots/ursim_e-series:5.25'
+assert_eq "build_run_args e-series" "$E_EXPECTED" "$(build_run_args e-series 5.25 UR5 "")"
+
+# a host path with a space must stay one argument (one line)
+PROGRAMS_PX_DIR="/host path/programs-px"
+assert_eq "build_run_args keeps spaced path on one line" "/host path/programs-px:/ur/bin/backend/applications" \
+  "$(build_run_args polyscopex 10.13.0 UR20 8000 | grep -F '/host path/')"
+PROGRAMS_PX_DIR="/hostpath/programs-px"
 
 [ "$fail" = 0 ] && printf '\nALL PASS\n' || { printf '\nFAILURES\n'; exit 1; }

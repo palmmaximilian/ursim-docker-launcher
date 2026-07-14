@@ -1,6 +1,16 @@
 #!/bin/bash
 set -euo pipefail
 
+OPEN_BROWSER="${OPEN_BROWSER:-1}"
+# Directory holding this script (resolved so the defaults work from any cwd).
+SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+# Host dirs bind-mounted into the sims. Created on first run.
+#   PolyScope 5/3 programs (.urp)      -> /ursim/programs
+#   PolyScope X applications           -> /ur/bin/backend/applications
+# Override with: URSIM_PROGRAMS=/path / URSIM_PROGRAMS_PX=/path
+PROGRAMS_DIR="${URSIM_PROGRAMS:-$SCRIPT_DIR/programs}"
+PROGRAMS_PX_DIR="${URSIM_PROGRAMS_PX:-$SCRIPT_DIR/programs-px}"
+
 # ---- pure functions (unit-tested) ----
 
 # gen_config <e-series|cb3|polyscopex> <image|ports|models|model_env|programs_mount|privileged>
@@ -68,6 +78,61 @@ find_free_port() {
   return 1
 }
 
+# container_name <gen> <version> -> unique per generation AND version.
+# The generation matters: every UR repo publishes a `latest` tag, so without it
+# e-series `latest` and cb3 `latest` were the same container and shared volumes.
+container_name() {
+  echo "ursim-support-$1-$2"
+}
+
+# programs_host_dir <gen> -> host dir bind-mounted for that generation
+programs_host_dir() {
+  case "$1" in
+    polyscopex) echo "$PROGRAMS_PX_DIR" ;;
+    *)          echo "$PROGRAMS_DIR" ;;
+  esac
+}
+
+# build_run_args <gen> <version> <model> [ui_port] -> docker run args, ONE PER LINE.
+# One-per-line (not one string) so a host path containing spaces stays a single
+# argument; the caller reads the lines into an array. ui_port is required for
+# polyscopex (its UI is HTTP on container port 80) and unused otherwise.
+build_run_args() {
+  local gen="$1" version="$2" model="$3" ui_port="${4:-}"
+  local image ports p name mount hostdir
+  image="$(gen_config "$gen" image)"
+  ports="$(gen_config "$gen" ports)"
+  name="$(container_name "$gen" "$version")"
+  mount="$(gen_config "$gen" programs_mount)"
+  hostdir="$(programs_host_dir "$gen")"
+
+  if [ "$gen" = "polyscopex" ]; then
+    printf -- '-p\n%s:80\n' "$ui_port"
+    printf -- '--add-host\nhost.docker.internal:host-gateway\n'
+    printf -- '--network\nbridge\n'
+  else
+    for p in $ports; do printf -- '-p\n%s:%s\n' "$p" "$p"; done
+  fi
+
+  [ "$(gen_config "$gen" privileged)" = "yes" ] && printf -- '--privileged\n'
+
+  # PolyScope X needs the host arch; PolyScope 5/3 don't.
+  [ "$gen" = "polyscopex" ] && printf -- '-e\nHOST_ARCH=%s\n' "$(host_arch)"
+
+  printf -- '-e\n%s=%s\n' "$(gen_config "$gen" model_env)" "$model"
+  printf -- '-v\n%s:%s\n' "$hostdir" "$mount"
+
+  # GUI/urcaps named volumes are a PolyScope 5/3 layout; PolyScope X has none.
+  if [ "$gen" != "polyscopex" ]; then
+    printf -- '--mount\nsource=ursim-support-gui-%s-%s,target=/ursim/GUI\n' "$gen" "$version"
+    printf -- '--mount\nsource=ursim-support-urcaps-%s-%s,target=/ursim/.urcaps\n' "$gen" "$version"
+  fi
+
+  printf -- '--name\n%s\n' "$name"
+  printf -- '%s:%s\n' "$image" "$version"
+  return 0
+}
+
 # sort_tags: stdin = raw tag names; stdout = `latest` (if present) then versions desc
 sort_tags() {
   local all latest rest
@@ -91,13 +156,6 @@ annotate_local() {
       printf '%s\n' "$t"
     fi
   done
-}
-
-# build_port_args <port...> -> "-p p:p -p q:q ..."
-build_port_args() {
-  local p out=""
-  for p in "$@"; do out="$out -p $p:$p"; done
-  echo "${out# }"
 }
 
 # local_tags <image> -> newline list of locally-pulled tags
@@ -200,13 +258,7 @@ pick_model() {
   fi
 }
 
-OPEN_BROWSER="${OPEN_BROWSER:-1}"
 VNC_URL="http://localhost:6080/vnc.html?host=localhost&port=6080"
-# Directory holding this script (resolved so the default works from any cwd).
-SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
-# Host dir bind-mounted to /ursim/programs. Defaults to a "programs" folder next
-# to this script (created on first run). Override with: URSIM_PROGRAMS=/path ursim.sh
-PROGRAMS_DIR="${URSIM_PROGRAMS:-$SCRIPT_DIR/programs}"
 
 # browser_opener: echo the platform's URL-open command, or empty if none found
 browser_opener() {
