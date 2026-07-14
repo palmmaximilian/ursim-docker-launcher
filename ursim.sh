@@ -44,6 +44,30 @@ gen_config() {
   esac
 }
 
+# host_arch [machine] -> amd64 | arm64  (PolyScope X needs HOST_ARCH; arm64 on Apple Silicon)
+host_arch() {
+  local m="${1:-$(uname -m)}"
+  case "$m" in
+    arm64|aarch64) echo "arm64" ;;
+    *)             echo "amd64" ;;
+  esac
+}
+
+# find_free_port <start> -> first free TCP port on 127.0.0.1 in [start, start+99].
+# Probes with bash's /dev/tcp (no nc dependency). A successful connect means busy.
+find_free_port() {
+  local p="$1" end=$(( $1 + 100 ))
+  while [ "$p" -lt "$end" ]; do
+    if ! (exec 3<>"/dev/tcp/127.0.0.1/$p") 2>/dev/null; then
+      echo "$p"
+      return 0
+    fi
+    p=$(( p + 1 ))
+  done
+  echo "no free port in $1-$(( end - 1 ))" >&2
+  return 1
+}
+
 # sort_tags: stdin = raw tag names; stdout = `latest` (if present) then versions desc
 sort_tags() {
   local all latest rest

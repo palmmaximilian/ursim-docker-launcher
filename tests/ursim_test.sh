@@ -62,4 +62,38 @@ assert_eq "sort_tags: no latest"       $'5.2\n5.1' "$(printf '5.1\n5.2\n'  | sor
 # annotate_local: '.' must be literal, not regex wildcard
 assert_eq "annotate_local: dot is literal" $'5.25\n5x25 [local]' "$(printf '5.25\n5x25\n' | annotate_local '5x25')"
 
+# --- host_arch ---
+assert_eq "host_arch x86_64"  "amd64" "$(host_arch x86_64)"
+assert_eq "host_arch arm64"   "arm64" "$(host_arch arm64)"
+assert_eq "host_arch aarch64" "arm64" "$(host_arch aarch64)"
+assert_eq "host_arch unknown falls back to amd64" "amd64" "$(host_arch riscv64)"
+assert_eq "host_arch no arg uses uname" "$(host_arch "$(uname -m)")" "$(host_arch)"
+
+# --- find_free_port ---
+if command -v python3 >/dev/null 2>&1; then
+  # python3 grabs an ephemeral port, writes it to a file, then holds it open.
+  PORTFILE="$(mktemp)"
+  python3 -c 'import socket,sys,time
+s = socket.socket()
+s.bind(("127.0.0.1", 0))
+s.listen(5)
+open(sys.argv[1], "w").write(str(s.getsockname()[1]))
+time.sleep(30)' "$PORTFILE" &
+  PYPID=$!
+  for _ in 1 2 3 4 5 6 7 8 9 10; do [ -s "$PORTFILE" ] && break; sleep 0.2; done
+  BUSY="$(cat "$PORTFILE")"
+
+  assert_eq "find_free_port skips a busy port" "skipped" \
+    "$(r="$(find_free_port "$BUSY")"; [ "$r" != "$BUSY" ] && [ "$r" -gt "$BUSY" ] && echo skipped || echo "returned $r")"
+
+  kill "$PYPID" 2>/dev/null || true
+  wait "$PYPID" 2>/dev/null || true
+  rm -f "$PORTFILE"
+
+  # the same port, now released, is free again -> returned as-is
+  assert_eq "find_free_port returns a free start port" "$BUSY" "$(find_free_port "$BUSY")"
+else
+  printf 'skip - find_free_port tests (no python3)\n'
+fi
+
 [ "$fail" = 0 ] && printf '\nALL PASS\n' || { printf '\nFAILURES\n'; exit 1; }
