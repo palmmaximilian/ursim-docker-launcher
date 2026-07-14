@@ -23,6 +23,27 @@ assert_eq "cb3 ports"       "6080 5900 29999"                "$(gen_config cb3 p
 assert_eq "e-series models" "UR3 UR5 UR10 UR16 UR15 UR18 UR20 UR30" "$(gen_config e-series models)"
 assert_eq "cb3 models"      "UR3 UR5 UR10 UR16"              "$(gen_config cb3 models)"
 
+# --- polyscopex generation ---
+assert_eq "px image"          "universalrobots/ursim_polyscopex" "$(gen_config polyscopex image)"
+assert_eq "px ports"          ""                                 "$(gen_config polyscopex ports)"
+assert_eq "px models"         "UR3 UR5 UR8L UR10 UR16 UR18 UR20 UR30" "$(gen_config polyscopex models)"
+assert_eq "px model_env"      "ROBOT_TYPE"                       "$(gen_config polyscopex model_env)"
+assert_eq "px programs_mount" "/ur/bin/backend/applications"     "$(gen_config polyscopex programs_mount)"
+assert_eq "px privileged"     "yes"                              "$(gen_config polyscopex privileged)"
+
+# --- new fields on the existing generations ---
+assert_eq "e-series model_env"      "ROBOT_MODEL"       "$(gen_config e-series model_env)"
+assert_eq "cb3 model_env"           "ROBOT_MODEL"       "$(gen_config cb3 model_env)"
+assert_eq "e-series programs_mount" "/ursim/programs"   "$(gen_config e-series programs_mount)"
+assert_eq "cb3 programs_mount"      "/ursim/programs"   "$(gen_config cb3 programs_mount)"
+assert_eq "e-series privileged"     "no"                "$(gen_config e-series privileged)"
+assert_eq "cb3 privileged"          "no"                "$(gen_config cb3 privileged)"
+
+# --- unknown field must fail loudly, not echo nothing and succeed ---
+assert_eq "unknown field exits 1"  "1" "$(gen_config e-series bogus 2>/dev/null; echo $?)"
+assert_eq "unknown field is quiet on stdout" "" "$(gen_config e-series bogus 2>/dev/null)"
+assert_eq "unknown gen exits 1"    "1" "$(gen_config nope image 2>/dev/null; echo $?)"
+
 TAGS_IN=$'5.24\nlatest\n5.25\n5.9\n5.25.2\n5.10'
 TAGS_OUT=$'latest\n5.25.2\n5.25\n5.24\n5.10\n5.9'
 assert_eq "sort_tags: latest first then version desc" "$TAGS_OUT" "$(printf '%s\n' "$TAGS_IN" | sort_tags)"

@@ -3,21 +3,42 @@ set -euo pipefail
 
 # ---- pure functions (unit-tested) ----
 
-# gen_config <e-series|cb3> <image|ports|models> -> echoes value
+# gen_config <e-series|cb3|polyscopex> <image|ports|models|model_env|programs_mount|privileged>
+#   -> echoes value. Unknown generation or field: message on stderr, return 1.
+# `ports` is empty for polyscopex: its only published port is the web UI, whose host
+# port is allocated at run time by find_free_port (so a PSX and an e-series sim coexist).
 gen_config() {
   local gen="$1" field="$2"
   case "$gen" in
     e-series)
       case "$field" in
-        image)  echo "universalrobots/ursim_e-series" ;;
-        ports)  echo "6080 5900 29999 30001 30002 30003 30004 30020 22" ;;
-        models) echo "UR3 UR5 UR10 UR16 UR15 UR18 UR20 UR30" ;;
+        image)          echo "universalrobots/ursim_e-series" ;;
+        ports)          echo "6080 5900 29999 30001 30002 30003 30004 30020 22" ;;
+        models)         echo "UR3 UR5 UR10 UR16 UR15 UR18 UR20 UR30" ;;
+        model_env)      echo "ROBOT_MODEL" ;;
+        programs_mount) echo "/ursim/programs" ;;
+        privileged)     echo "no" ;;
+        *) echo "unknown field: $field" >&2; return 1 ;;
       esac ;;
     cb3)
       case "$field" in
-        image)  echo "universalrobots/ursim_cb3" ;;
-        ports)  echo "6080 5900 29999" ;;
-        models) echo "UR3 UR5 UR10 UR16" ;;
+        image)          echo "universalrobots/ursim_cb3" ;;
+        ports)          echo "6080 5900 29999" ;;
+        models)         echo "UR3 UR5 UR10 UR16" ;;
+        model_env)      echo "ROBOT_MODEL" ;;
+        programs_mount) echo "/ursim/programs" ;;
+        privileged)     echo "no" ;;
+        *) echo "unknown field: $field" >&2; return 1 ;;
+      esac ;;
+    polyscopex)
+      case "$field" in
+        image)          echo "universalrobots/ursim_polyscopex" ;;
+        ports)          echo "" ;;
+        models)         echo "UR3 UR5 UR8L UR10 UR16 UR18 UR20 UR30" ;;
+        model_env)      echo "ROBOT_TYPE" ;;
+        programs_mount) echo "/ur/bin/backend/applications" ;;
+        privileged)     echo "yes" ;;
+        *) echo "unknown field: $field" >&2; return 1 ;;
       esac ;;
     *) echo "unknown generation: $gen" >&2; return 1 ;;
   esac
