@@ -227,9 +227,9 @@ choose() {
   done
 }
 
-# pick_generation -> echoes "e-series" or "cb3"
+# pick_generation -> echoes "e-series", "cb3" or "polyscopex"
 pick_generation() {
-  choose "Generation?" "e-series" "cb3"
+  choose "Generation?" "e-series" "cb3" "polyscopex"
 }
 
 # pick_version <image> -> echoes bare tag (strips " [local]")
@@ -258,8 +258,6 @@ pick_model() {
   fi
 }
 
-VNC_URL="http://localhost:6080/vnc.html?host=localhost&port=6080"
-
 # browser_opener: echo the platform's URL-open command, or empty if none found
 browser_opener() {
   if   command -v open         >/dev/null 2>&1; then echo "open"
@@ -269,10 +267,11 @@ browser_opener() {
   fi
 }
 
-# open_vnc: always print the URL; if enabled and an opener exists, also
+# open_ui <url>: always print the URL; if enabled and an opener exists, also
 # background a poll-then-open so it survives the foreground `exec docker ...`.
-open_vnc() {
-  echo "noVNC viewer: $VNC_URL"
+open_ui() {
+  local url="$1"
+  echo "UI: $url"
   [ "$OPEN_BROWSER" = "1" ] || return 0
   local opener; opener="$(browser_opener)"
   if [ -z "$opener" ]; then
@@ -281,11 +280,11 @@ open_vnc() {
   fi
   ( local i
     for i in $(seq 1 60); do
-      curl -fsS -o /dev/null "http://localhost:6080/" 2>/dev/null && break
+      curl -fsS -o /dev/null "$url" 2>/dev/null && break
       sleep 1
     done
-    echo "Opening noVNC in browser ..." >&2
-    "$opener" "$VNC_URL" >/dev/null 2>&1 || true
+    echo "Opening UI in browser ..." >&2
+    "$opener" "$url" >/dev/null 2>&1 || true
   ) &
 }
 
@@ -347,33 +346,37 @@ container_exists() {
 # run_container <generation> <version> <model>
 run_container() {
   local gen="$1" version="$2" model="$3"
-  local image name ports port_args
-  image="$(gen_config "$gen" image)"
-  ports="$(gen_config "$gen" ports)"
-  port_args="$(build_port_args $ports)"
-  name="ursim-support-$version"
+  local name ui_port="" url hostdir line
+  local args=()
+
+  name="$(container_name "$gen" "$version")"
+
+  if [ "$gen" = "polyscopex" ]; then
+    # PolyScope X serves an HTTP UI on container port 80. Take a free host port so a
+    # PolyScope X sim and an e-series sim can run at the same time.
+    ui_port="${PX_UI_PORT:-$(find_free_port 8000)}"
+    url="http://localhost:$ui_port"
+  else
+    url="http://localhost:6080/vnc.html?host=localhost&port=6080"   # noVNC
+  fi
 
   if container_exists "$name"; then
     local action
     action="$(choose "Container $name exists:" "resume" "recreate" "cancel")"
     case "$action" in
-      resume)   echo "Starting $name ..."; open_vnc; exec docker start -ai "$name" ;;
+      resume)   echo "Starting $name ..."; open_ui "$url"; exec docker start -ai "$name" ;;
       recreate) echo "Removing $name ..."; docker rm -f "$name" >/dev/null ;;
       cancel)   echo "Cancelled."; return 0 ;;
     esac
   fi
 
-  echo "Creating $name ($image:$version, model $model) ..."
-  mkdir -p "$PROGRAMS_DIR"   # ensure the bind-mount source exists (consistent across OS)
-  open_vnc
-  exec docker run -it \
-    $port_args \
-    -e ROBOT_MODEL="$model" \
-    -v "${PROGRAMS_DIR}:/ursim/programs" \
-    --mount source=ursim-support-gui-$version,target=/ursim/GUI \
-    --mount source=ursim-support-urcaps-$version,target=/ursim/.urcaps \
-    --name "$name" \
-    "$image:$version"
+  hostdir="$(programs_host_dir "$gen")"
+  mkdir -p "$hostdir"   # ensure the bind-mount source exists (consistent across OS)
+
+  echo "Creating $name ($(gen_config "$gen" image):$version, model $model) ..."
+  while IFS= read -r line; do args+=("$line"); done < <(build_run_args "$gen" "$version" "$model" "$ui_port")
+  open_ui "$url"
+  exec docker run -it "${args[@]}"
 }
 
 # ---- interactive main ----
@@ -381,16 +384,19 @@ main() {
   local gen=""
   while [ $# -gt 0 ]; do
     case "$1" in
-      --e|--e-series) gen="e-series" ;;
-      --cb3)          gen="cb3" ;;
-      --no-browser)   OPEN_BROWSER=0 ;;
+      --e|--e-series)    gen="e-series" ;;
+      --cb3)             gen="cb3" ;;
+      --px|--polyscopex) gen="polyscopex" ;;
+      --no-browser)      OPEN_BROWSER=0 ;;
       -h|--help)
-        echo "Usage: ursim.sh [--e|--cb3] [--no-browser]"
-        echo "  --e / --cb3    skip the generation menu"
-        echo "  --no-browser   don't auto-open noVNC (link still printed)"
+        echo "Usage: ursim.sh [--e|--cb3|--px] [--no-browser]"
+        echo "  --e / --cb3 / --px   skip the generation menu (e-Series / CB3 / PolyScope X)"
+        echo "  --no-browser         don't auto-open the UI (link still printed)"
         echo "Starts Docker automatically if the daemon is down (macOS / Linux / WSL / Windows)."
-        echo "Env: URSIM_PROGRAMS=<dir>  host programs dir (default: programs/ next to this script)"
-        echo "     OPEN_BROWSER=0        same as --no-browser"
+        echo "Env: URSIM_PROGRAMS=<dir>     host programs dir       (default: programs/ next to this script)"
+        echo "     URSIM_PROGRAMS_PX=<dir>  host PolyScope X apps   (default: programs-px/)"
+        echo "     PX_UI_PORT=<n>           PolyScope X UI host port (default: first free from 8000)"
+        echo "     OPEN_BROWSER=0           same as --no-browser"
         return 0 ;;
       *) echo "Unknown flag: $1" >&2; return 1 ;;
     esac
