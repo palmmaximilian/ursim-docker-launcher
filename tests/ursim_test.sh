@@ -120,4 +120,12 @@ assert_eq "build_run_args keeps spaced path on one line" "/host path/programs-px
   "$(build_run_args polyscopex 10.13.0 UR20 8000 | grep -F '/host path/')"
 PROGRAMS_PX_DIR="/hostpath/programs-px"
 
+# --- window_top <cur> <top> <rows> : scroll window that keeps the cursor visible ---
+assert_eq "window_top: cursor inside window, no scroll"  "0"  "$(window_top 3 0 10)"
+assert_eq "window_top: cursor below window scrolls down" "1"  "$(window_top 10 0 10)"
+assert_eq "window_top: cursor above window scrolls up"   "5"  "$(window_top 5 8 10)"
+assert_eq "window_top: wrap to last item pins to bottom" "37" "$(window_top 46 0 10)"
+assert_eq "window_top: wrap to first item pins to top"   "0"  "$(window_top 0 37 10)"
+assert_eq "window_top: window taller than list stays 0"  "0"  "$(window_top 2 0 50)"
+
 [ "$fail" = 0 ] && printf '\nALL PASS\n' || { printf '\nFAILURES\n'; exit 1; }

@@ -177,9 +177,34 @@ fetch_tags() {
   printf '%s\n' "$raw" | sort_tags | annotate_local "$(local_tags "$image")"
 }
 
+# window_top <cur> <top> <rows> -> new window start that keeps <cur> visible.
+# The menu shows a <rows>-tall window into the option list; this scrolls it by the
+# minimum needed, so moving down past the last visible row advances by one line
+# (and wrapping from the end back to 0 snaps the window back to the top).
+window_top() {
+  local cur="$1" top="$2" rows="$3"
+  [ "$cur" -lt "$top" ] && top="$cur"
+  [ "$cur" -ge $(( top + rows )) ] && top=$(( cur - rows + 1 ))
+  [ "$top" -lt 0 ] && top=0
+  echo "$top"
+}
+
+# term_rows -> usable menu height on the tty (option rows only), min 3.
+# Leaves room for the prompt line, the status line, and the shell prompt after.
+term_rows() {
+  local lines
+  lines="$(tput lines 2>/dev/null </dev/tty || echo 24)"
+  case "$lines" in ''|*[!0-9]*) lines=24 ;; esac
+  lines=$(( lines - 4 ))
+  [ "$lines" -lt 3 ] && lines=3
+  echo "$lines"
+}
+
 # choose <prompt> <options...> -> selected option to stdout.
 # Interactive: arrow-key menu drawn on the controlling terminal (/dev/tty),
 # ↑/↓ move, Enter picks, q/Esc cancels. No deps (pure bash 3.2).
+# Long lists (URSim publishes ~50 tags) scroll inside a window sized to the
+# terminal — drawing all N rows would push the selected row off-screen.
 # Non-interactive (no tty, e.g. piped/cron): numbered fallback read from stdin.
 choose() {
   local prompt="$1"; shift
@@ -198,19 +223,28 @@ choose() {
   fi
 
   # Interactive arrow menu on fd 3 (= /dev/tty). stdout stays clean for the result.
-  local cur=0 key esc first=1 i
+  local cur=0 top=0 key esc first=1 i rows up down
+  rows="$(term_rows)"
+  [ "$rows" -gt "$n" ] && rows="$n"
   printf '%s\n' "$prompt" >&3
   while true; do
-    if [ "$first" -eq 1 ]; then first=0; else printf '\033[%dA' "$n" >&3; fi   # cursor up n rows
-    i=0
-    while [ "$i" -lt "$n" ]; do
+    top="$(window_top "$cur" "$top" "$rows")"
+    # cursor up over the rows drawn last pass (options + status line)
+    if [ "$first" -eq 1 ]; then first=0; else printf '\033[%dA' "$(( rows + 1 ))" >&3; fi
+    i="$top"
+    while [ "$i" -lt $(( top + rows )) ]; do
       if [ "$i" -eq "$cur" ]; then
         printf '\033[7m\342\235\257 %s \033[0m\033[K\n' "${opts[$i]}" >&3   # reverse-video ❯ row
       else
         printf '  %s\033[K\n' "${opts[$i]}" >&3
       fi
-      i=$((i+1))
+      i=$(( i + 1 ))
     done
+    # status line: position, and which way the list continues off-window
+    up=""; down=""
+    [ "$top" -gt 0 ] && up=" ↑more"
+    [ $(( top + rows )) -lt "$n" ] && down=" ↓more"
+    printf '\033[2m  [%d/%d]%s%s\033[0m\033[K\n' "$(( cur + 1 ))" "$n" "$up" "$down" >&3
     IFS= read -rsn1 key <&3 || { exec 3>&-; return 1; }
     case "$key" in
       $'\033')
@@ -218,6 +252,8 @@ choose() {
         case "$esc" in
           '[A') cur=$(( (cur - 1 + n) % n )) ;;   # up
           '[B') cur=$(( (cur + 1) % n )) ;;       # down
+          '[5') read -rsn1 esc <&3 || true; cur=$(( cur - rows )); [ "$cur" -lt 0 ] && cur=0 ;;        # PgUp
+          '[6') read -rsn1 esc <&3 || true; cur=$(( cur + rows )); [ "$cur" -ge "$n" ] && cur=$(( n - 1 )) ;;  # PgDn
           '')   exec 3>&-; echo "Cancelled." >&2; return 1 ;;  # bare Esc
         esac
         ;;
